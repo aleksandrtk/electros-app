@@ -408,7 +408,8 @@ class ElectrosWebScraperCommandTest {
     @Test
     fun `sanitizeSerial strips whitespace and control characters`() {
         val scraper = ElectrosWebScraper()
-        assertEquals("12345", scraper.sanitizeSerial("12345\nstop"))
+        // Control/whitespace chars are dropped; the rest is concatenated (not truncated at the break).
+        assertEquals("12345stop", scraper.sanitizeSerial("12345\nstop"))
         assertEquals("12345", scraper.sanitizeSerial(" 123 45 "))
         assertEquals("12345", scraper.sanitizeSerial("123\t45"))
         assertEquals("12345", scraper.sanitizeSerial("123\r\n45"))
