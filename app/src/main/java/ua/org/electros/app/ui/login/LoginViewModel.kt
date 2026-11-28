@@ -33,7 +33,9 @@ class LoginViewModel(
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
     fun onSerialChanged(serial: String) {
-        _uiState.value = _uiState.value.copy(deviceSerial = serial, errorMessage = null)
+        // Drop line breaks so a pasted newline can't be smuggled into a station command.
+        val cleaned = serial.filterNot { it == '\n' || it == '\r' }
+        _uiState.value = _uiState.value.copy(deviceSerial = cleaned, errorMessage = null)
     }
 
     fun onPasswordChanged(password: String) {

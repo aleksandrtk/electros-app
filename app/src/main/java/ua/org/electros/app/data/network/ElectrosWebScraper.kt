@@ -64,7 +64,9 @@ class ElectrosWebScraper(
     @Volatile private var authBlockedUntilMs: Long = 0L
     private val authFailures = AtomicInteger(0)
 
-    private fun currentSerial(): String = serialProvider().trim()
+    // The serial is the first line of every WebSocket command ("site <serial>\n..."). Strip any
+    // whitespace or control character so a stray line break can never inject extra command lines.
+    private fun currentSerial(): String = sanitizeSerial(serialProvider())
 
     fun resetAuthBackoff() {
         authFailures.set(0)
@@ -338,7 +340,7 @@ class ElectrosWebScraper(
         serial: String? = null,
         password: String? = null
     ): Result<Unit> {
-        val targetSerial = (serial ?: serialProvider()).trim()
+        val targetSerial = sanitizeSerial(serial ?: serialProvider())
         val targetPassword = (password ?: passwordProvider()).trim()
 
         if (targetSerial.isBlank() || targetPassword.isBlank()) {
@@ -450,6 +452,8 @@ class ElectrosWebScraper(
             )
         )
     }
+
+    fun sanitizeSerial(raw: String): String = raw.filterNot { it.isWhitespace() || it.isISOControl() }
 
     fun amperageToIndex(amperes: Int): Int {
         val evenAmperes = if (amperes % 2 != 0) amperes - 1 else amperes
