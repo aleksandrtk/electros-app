@@ -86,12 +86,25 @@ fun SettingsScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                checkSystemStatuses()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> checkSystemStatuses()
+                // Re-hide the revealed password when the app goes to the background, so it is not
+                // left on screen or captured in the Recents thumbnail. "Show" asks for the
+                // fingerprint again on return.
+                Lifecycle.Event.ON_STOP -> isPasswordVisible = false
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Keep the settings screen out of screenshots and the Recents preview while it is on screen:
+    // the saved station password can be revealed here. FLAG_SECURE is cleared again on leaving.
+    DisposableEffect(context) {
+        val window = (context as? android.app.Activity)?.window
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
     Column(
@@ -120,7 +133,8 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = serialInput,
                     onValueChange = {
-                        serialInput = it
+                        // Drop line breaks so a pasted newline can't be smuggled into a station command.
+                        serialInput = it.filterNot { c -> c == '\n' || c == '\r' }
                         viewModel.clearCredentialsFeedback()
                     },
                     label = { Text(stringResource(R.string.settings_serial_hint)) },

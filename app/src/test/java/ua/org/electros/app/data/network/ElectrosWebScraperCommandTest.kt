@@ -404,4 +404,34 @@ class ElectrosWebScraperCommandTest {
         assertTrue("timeout must not cancel the caller", result.isSuccess)
         assertEquals("HTTP fallback must run after WS timeout", 1, httpPosts.get())
     }
+
+    @Test
+    fun `sanitizeSerial strips whitespace and control characters`() {
+        val scraper = ElectrosWebScraper()
+        assertEquals("12345", scraper.sanitizeSerial("12345\nstop"))
+        assertEquals("12345", scraper.sanitizeSerial(" 123 45 "))
+        assertEquals("12345", scraper.sanitizeSerial("123\t45"))
+        assertEquals("12345", scraper.sanitizeSerial("123\r\n45"))
+    }
+
+    @Test
+    fun `a serial with a newline cannot inject an extra command line`() = runBlocking {
+        val (wsFactory, sockets) = createScriptedWsFactory { _, ws, listener ->
+            Thread { listener.onMessage(ws, "ok") }.start()
+        }
+        val httpPosts = CopyOnWriteArrayList<RecordedHttpPost>()
+        val scraper = ElectrosWebScraper(
+            client = buildRecordingHttpClient(httpPosts),
+            wsFactory = wsFactory,
+            wsAckWaitMs = 200L,
+            verifyDelayMs = 0L,
+            // An attacker-style value trying to smuggle a second "stop" line via the serial.
+            serialProvider = { "12345\nstop\n99\n" }
+        )
+
+        scraper.stopCharge(verifyWithTelemetry = false)
+
+        // Only the single intended "\nstop" line survives; the injected newlines are gone.
+        assertEquals("site 12345stop99\nstop", sockets[0].sentMessages.single())
+    }
 }
