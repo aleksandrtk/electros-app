@@ -192,6 +192,31 @@ class ChargeRepository(
         return session.id
     }
 
+    /**
+     * Gives the running session the kWh limit and the timer that are switched on in the settings
+     * but missing from the session. Switching a limit on or off in the app updates the running
+     * session too, so a gap here only comes from sessions adopted before 2.15.1, which never got
+     * the limits. Returns true when the session was changed.
+     */
+    suspend fun applySavedLimitsToActiveSession(): Boolean {
+        val settings = settingsStore?.awaitSettings() ?: return false
+        val active = chargeDao.getActiveSession() ?: return false
+        if (active.status.isTerminal) return false
+        val missingKwh = settings.isKwhLimitEnabled && active.targetKwh <= 0.0
+        val missingTimer = settings.isDurationTimerEnabled && active.targetDurationMinutes <= 0
+        if (!missingKwh && !missingTimer) return false
+        DiagLog.i(
+            TAG,
+            "Session ${active.id.take(8)} had no limit, applying the saved one: " +
+                (if (missingKwh) "${settings.targetKwhLimit}kWh " else "") +
+                (if (missingTimer) "${settings.targetDurationHours * 60}min" else "")
+        )
+        if (missingKwh) chargeDao.updateTargetKwh(active.id, settings.targetKwhLimit)
+        if (missingTimer) chargeDao.updateTargetDurationMinutes(active.id, settings.targetDurationHours * 60)
+        syncDeadManAfterTargetChange(active, active.id)
+        return true
+    }
+
     private suspend fun reconcileInactiveSessionOutsideMonitor(data: TelemetryData) {
         val active = chargeDao.getActiveSession() ?: return
         if (active.status == SessionStatus.STOP_PENDING) return

@@ -532,6 +532,35 @@ class ChargeRepositoryStopTest {
         }
     }
 
+    @Test
+    fun applySavedLimitsToActiveSession_fillsOnlyTheLimitsMissingFromARunningSession() = runTest {
+        val (store, scope) = settingsStore()
+        try {
+            store.awaitSettings()
+            val dao = FakeChargeDao()
+            seedActiveSession(dao, status = SessionStatus.CHARGING, targetKwh = 0.0)
+            val repo = ChargeRepository(scraper = scraperReturning(CHARGING_HTML), chargeDao = dao, settingsStore = store)
+
+            // Limits off in the settings: the session stays unlimited.
+            assertThat(repo.applySavedLimitsToActiveSession()).isFalse()
+            assertThat(dao.getSessionById("s1")!!.targetKwh).isEqualTo(0.0)
+
+            store.setKwhLimit(true, 10.0)
+            store.awaitSettings()
+            assertThat(repo.applySavedLimitsToActiveSession()).isTrue()
+            assertThat(dao.getSessionById("s1")!!.targetKwh).isEqualTo(10.0)
+            assertThat(dao.getSessionById("s1")!!.targetDurationMinutes).isEqualTo(0)
+
+            // A session that already has its own limit is left alone.
+            store.setKwhLimit(true, 20.0)
+            store.awaitSettings()
+            assertThat(repo.applySavedLimitsToActiveSession()).isFalse()
+            assertThat(dao.getSessionById("s1")!!.targetKwh).isEqualTo(10.0)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun scraperReturning(telemetryHtml: String, posts: MutableList<String>): ElectrosWebScraper {
         val client = OkHttpClient.Builder()
             .addInterceptor(Interceptor { chain ->

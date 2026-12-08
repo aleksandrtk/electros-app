@@ -248,6 +248,7 @@ class DashboardViewModel(
 
     suspend fun pollWhileVisible() {
         repository.cancelStaleSessionsIfOffline(isMonitorServiceRunning = isMonitorServiceRunning())
+        repository.applySavedLimitsToActiveSession()
         var isInitialFetch = true
         while (currentCoroutineContext().isActive) {
             val monitorRunning = isMonitorServiceRunning()
@@ -256,6 +257,7 @@ class DashboardViewModel(
                 isInitialFetch = false
                 // A charge the station started by itself gets a session; the screen then starts the monitor.
                 if (fresh != null && !monitorRunning) repository.adoptUntrackedCharge(fresh)
+                repository.applySavedLimitsToActiveSession()
                 if (fresh?.isOnline == true && !monitorRunning && settingsStore.currentSettings().isSchedulePending) {
                     repository.syncScheduleToStation()
                 }
