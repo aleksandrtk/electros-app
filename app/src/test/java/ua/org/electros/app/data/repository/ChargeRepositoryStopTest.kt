@@ -511,6 +511,27 @@ class ChargeRepositoryStopTest {
         }
     }
 
+    @Test
+    fun adoptUntrackedCharge_takesTheKwhLimitAndTimerSwitchedOnInSettings() = runTest {
+        val (store, scope) = settingsStore()
+        try {
+            store.awaitSettings()
+            store.setKwhLimit(true, 10.0)
+            store.setDurationTimer(true, 3)
+            store.awaitSettings()
+            val dao = FakeChargeDao()
+            val repo = ChargeRepository(scraper = scraperReturning(CHARGING_HTML), chargeDao = dao, settingsStore = store)
+            val charging = repo.fetchLatestTelemetry().getOrThrow()
+
+            val session = dao.getSessionById(repo.adoptUntrackedCharge(charging)!!)!!
+
+            assertThat(session.targetKwh).isEqualTo(10.0)
+            assertThat(session.targetDurationMinutes).isEqualTo(180)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun scraperReturning(telemetryHtml: String, posts: MutableList<String>): ElectrosWebScraper {
         val client = OkHttpClient.Builder()
             .addInterceptor(Interceptor { chain ->

@@ -153,23 +153,28 @@ class ChargeRepository(
 
     /**
      * Starts tracking a charge the station is running without an app session, for example one the
-     * station started by itself when power came back. The session has no limits; it counts from the
-     * station counter last seen while idle, or from 0 when the counter has been reset since (the
-     * station counter restarts at 0 on power-up).
+     * station started by itself when power came back. The session takes the kWh limit and the timer
+     * that are switched on in the settings (before, it always had none, so the notification said
+     * "no limit" and nothing stopped the charge at the limit). It counts from the station counter
+     * last seen while idle, or from 0 when the counter has been reset since (the station counter
+     * restarts at 0 on power-up).
      */
     suspend fun adoptUntrackedCharge(telemetry: TelemetryData): String? {
         if (!telemetry.isOnline || !telemetry.isChargingActive) return null
         if (chargeDao.getActiveSession() != null) return null
-        val lastIdle = settingsStore?.awaitSettings()?.lastIdleCounterKwh ?: -1.0
+        val settings = settingsStore?.awaitSettings()
+        val lastIdle = settings?.lastIdleCounterKwh ?: -1.0
         val anchor = if (lastIdle >= 0.0 && lastIdle <= telemetry.consumedEnergyKwh) lastIdle else 0.0
+        val targetKwh = if (settings?.isKwhLimitEnabled == true) settings.targetKwhLimit else 0.0
+        val targetMinutes = if (settings?.isDurationTimerEnabled == true) settings.targetDurationHours * 60 else 0
         val now = clockMs()
         val session = ChargeSessionEntity(
             id = UUID.randomUUID().toString(),
-            targetKwh = 0.0,
+            targetKwh = targetKwh,
             amperageSetting = telemetry.selectedCurrentAmperes,
             status = SessionStatus.CHARGING,
             startedAt = now,
-            targetDurationMinutes = 0,
+            targetDurationMinutes = targetMinutes,
             accumulatedChargingMs = 0L,
             lastTickAt = now
         )
@@ -177,9 +182,13 @@ class ChargeRepository(
         chargeDao.startNewSlice(session.id, anchor, now)
         DiagLog.i(
             TAG,
-            "Charge started outside the app, tracking it as ${session.id.take(8)} from counter ${anchor.kwh()}: " +
-                telemetry.toLogString()
+            "Charge started outside the app, tracking it as ${session.id.take(8)} from counter ${anchor.kwh()}, " +
+                "target=${targetKwh}kWh/${targetMinutes}min: " + telemetry.toLogString()
         )
+        if (targetKwh > 0.0 || targetMinutes > 0) {
+            val delivered = (telemetry.consumedEnergyKwh - anchor).coerceAtLeast(0.0)
+            armDeadManTimer(session, telemetry.voltageCurrent ?: 230, delivered)
+        }
         return session.id
     }
 
