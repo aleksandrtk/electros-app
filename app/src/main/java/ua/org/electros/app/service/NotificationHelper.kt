@@ -9,18 +9,28 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import ua.org.electros.app.MainActivity
 import ua.org.electros.app.R
+import ua.org.electros.app.data.local.entity.SessionStatus
 
 /**
  * What the charge notification signals; drives its colour and status-bar icon. Android draws every
- * status-bar icon in one system colour, so the state shows there by the glyph (bolt only while
- * energy flows) and in the shade by the card colour.
+ * status-bar icon in one system colour, so in the status bar the outage keeps the charging bolt and
+ * its red shows in the shade (card and header icon).
  */
 enum class ChargeIndicator(val color: Int, val icon: Int, val colorized: Boolean) {
     CHARGING(0xFF2E9E4F.toInt(), R.drawable.ic_nav_bolt, true),
     /** Session open but no energy flowing: waiting for the car, a voltage pause, stopping. */
     IDLE(0xFF607D8B.toInt(), R.drawable.ic_notif_idle, false),
-    OUTAGE(0xFFD32F2F.toInt(), R.drawable.ic_notif_warning, true),
-    DONE(0xFF1E6FD9.toInt(), R.drawable.ic_notif_done, true)
+    OUTAGE(0xFFD32F2F.toInt(), R.drawable.ic_nav_bolt, true),
+    DONE(0xFF1E6FD9.toInt(), R.drawable.ic_notif_done, true);
+
+    companion object {
+        /** Indicator for a routine ongoing-notification update; stays red while the power is out. */
+        fun forOngoing(isCharging: Boolean, sessionStatus: SessionStatus): ChargeIndicator = when {
+            isCharging -> CHARGING
+            sessionStatus == SessionStatus.OUTAGE_DETECTED -> OUTAGE
+            else -> IDLE
+        }
+    }
 }
 
 class NotificationHelper(private val context: Context) {
