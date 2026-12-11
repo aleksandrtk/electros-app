@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.org.electros.app.ui.dashboard.Manrope
@@ -53,7 +54,8 @@ internal fun WoodNavBar(current: NavTab, onSelect: (NavTab) -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
+                // Grows with a large system font so the tab names are not cut off.
+                .height(68.dp + (16f * (LocalDensity.current.fontScale - 1f)).coerceAtLeast(0f).dp)
                 .shadow(18.dp, DockShape, ambientColor = Color.Black, spotColor = Color.Black)
                 .background(
                     Brush.verticalGradient(listOf(Color(0xF22A1A10), Color(0xF7110A06))),

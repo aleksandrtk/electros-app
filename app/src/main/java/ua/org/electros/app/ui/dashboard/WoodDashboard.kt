@@ -2,7 +2,17 @@ package ua.org.electros.app.ui.dashboard
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Image
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.geometry.CornerRadius
@@ -123,6 +133,27 @@ private val BrownSoft = Color(0xFF5A3A1E)
 private val OffDot = Color(0xFFC2694C)
 private val OnDot = Color(0xFF6E9A3A)
 private val ChargingDot = Color(0xFF7CC04B)
+/** "Sag" lettering and the red glow of its slot. */
+private val SagText = Color(0xFFFF9466)
+private val SagGlow = Color(0xFFB8321A)
+private const val STATUS_FADE_MS = 180
+
+/**
+ * On/off lamp of a row: a filled green dot when on, a hollow red ring when off, so the two differ
+ * in shape and not only in color.
+ */
+@Composable
+private fun StateDot(isOn: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension / 2f
+        if (isOn) {
+            drawCircle(OnDot, radius = r)
+        } else {
+            val w = r * 0.38f
+            drawCircle(OffDot, radius = r - w / 2f, style = Stroke(width = w))
+        }
+    }
+}
 
 /**
  * Spreads the design over taller screens. Every band of the panel is stretched by the same
@@ -173,6 +204,39 @@ private fun RefScope.Area(
 private fun RefScope.sp(refPx: Float): TextUnit = with(LocalDensity.current) { px(refPx).toSp() }
 
 /**
+ * Size of on-board lettering. Plain lettering is fixed to the picture, like the board itself.
+ * [readable] lettering (statuses and labels) is never under 12 sp and grows with the phone's
+ * font size up to 1.2 times; where it then doesn't fit, it shrinks instead of being cut off.
+ */
+@Composable
+private fun RefScope.letterSize(refPx: Float, readable: Boolean): TextUnit {
+    val fixed = sp(refPx)
+    if (!readable) return fixed
+    val grow = LocalDensity.current.fontScale.coerceIn(1f, 1.2f)
+    return maxOf(fixed.value * grow, MIN_READABLE_SP).sp
+}
+
+private const val MIN_READABLE_SP = 12f
+
+/** Dark glow under light lettering, so it reads over the lit middle of the top board. */
+@Composable
+private fun RefScope.haloShadow(sizePx: Float): Shadow =
+    Shadow(color = Color(0xD0140802), blurRadius = with(LocalDensity.current) { px(sizePx * 0.35f).toPx() })
+
+/** One line of lettering; readable lettering shrinks to fit rather than being cut off. */
+@Composable
+private fun BoardText(text: String, style: TextStyle, readable: Boolean, modifier: Modifier = Modifier) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = style,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = if (readable) TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize) else null
+    )
+}
+
+/**
  * Lettering cut into the board: the top edge of each glyph falls into shade and its lower edge
  * catches the light, so the text reads as engraved rather than printed on top.
  */
@@ -184,53 +248,52 @@ private fun RefScope.Engraved(
     weight: FontWeight = FontWeight.Medium,
     spacing: Float = 0.06f,
     onDark: Boolean = false,
-    mono: Boolean = false
+    mono: Boolean = false,
+    readable: Boolean = false,
+    halo: Boolean = false
 ) {
     if (WOOD_HIFI) {
         // Burnt in by a laser: one crisp layer, no bevel.
-        Text(
+        BoardText(
             text = text,
             style = TextStyle(
                 fontFamily = if (mono) JetMono else Manrope,
                 fontWeight = if (weight == FontWeight.Normal) FontWeight.Medium else FontWeight.SemiBold,
-                fontSize = sp(sizePx * 0.9f),
+                fontSize = letterSize(sizePx * 0.9f, readable),
                 letterSpacing = sp(sizePx * (spacing * 0.6f)),
-                color = if (onDark) color else if (color == BrownText || color == BrownSoft) BurntUmber else color
+                color = if (onDark) color else if (color == BrownText || color == BrownSoft) BurntUmber else color,
+                shadow = if (halo) haloShadow(sizePx) else null
             ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            readable = readable
         )
         return
     }
     val base = TextStyle(
         fontFamily = if (mono) JetMono else Manrope,
         fontWeight = weight,
-        fontSize = sp(sizePx),
+        fontSize = letterSize(sizePx, readable),
         letterSpacing = sp(sizePx * spacing)
     )
     val edge = px(sizePx * 0.05f)
     Box {
         // Lit lower wall of the cut.
-        Text(
+        BoardText(
             text = text,
             style = base.copy(color = if (onDark) Color(0x38FFE2B8) else Color(0x66FFE9C8)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            readable = readable,
             modifier = Modifier.offset(y = edge)
         )
         // Shaded upper wall.
-        Text(
+        BoardText(
             text = text,
             style = base.copy(color = if (onDark) Color(0xE0000000) else Color(0xA0140800)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            readable = readable,
             modifier = Modifier.offset(y = -edge * 0.7f)
         )
-        Text(
+        BoardText(
             text = text,
-            style = base.copy(color = color),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            style = base.copy(color = color, shadow = if (halo) haloShadow(sizePx) else null),
+            readable = readable
         )
     }
 }
@@ -327,8 +390,15 @@ internal fun WoodDashboard(
         // Warnings need the free space under the button; otherwise the boards grow to fill it.
         val hasWarnings = state.errorMessage != null || state.isStopPending || state.showsChargeBanControl ||
             (state.activeSession != null && state.isOutageActive) || (telemetry != null && !isOnline)
-        val extra = if (hasWarnings) 0f else
+        val targetExtra = if (hasWarnings) 0f else
             ((boxHeight - unit * REF_PANEL_HEIGHT) / unit).coerceIn(0f, REF_PANEL_HEIGHT * MAX_STRETCH)
+        // The boards ease into their new height instead of jumping when a warning comes or goes;
+        // a spring picks up from where it is if the warning flips back mid-way.
+        val extra by animateFloatAsState(
+            targetExtra,
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            label = "stretch"
+        )
         val map = remember(extra) { YMap(extra) }
         val panelHeight = unit * map.height
         Column(
@@ -399,7 +469,11 @@ internal fun WoodDashboard(
                 Column(
                     modifier = Modifier
                         .heightIn(min = (boxHeight - panelHeight).coerceAtLeast(0.dp))
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                // Cards slide open and closed instead of popping in.
+                Column(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (state.showsChargeBanControl) {
@@ -432,6 +506,7 @@ internal fun WoodDashboard(
                     } else if (telemetry != null && !isOnline) {
                         OfflineWarningCard()
                     }
+                }
                 }
             }
         }
@@ -484,34 +559,35 @@ internal fun WoodDashboard(
 @Composable
 private fun RefScope.WoodHeader(state: DashboardUiState, isOnline: Boolean) {
     val telemetry = state.telemetry
+    val dotColor by animateColorAsState(
+        when {
+            // Green while energy flows, amber when the station is online and idle.
+            isOnline && telemetry?.isChargingActive == true -> ChargingDot
+            isOnline -> Color(0xFFE59A5C)
+            else -> OffDot
+        },
+        label = "statusDot"
+    )
     Area(26f, 62f, 54f, 94f, Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(px(22f))
-                .clip(CircleShape)
-                .background(
-                    when {
-                        // Green while energy flows, amber when the station is online and idle.
-                        isOnline && telemetry?.isChargingActive == true -> ChargingDot
-                        isOnline -> Color(0xFFE59A5C)
-                        else -> OffDot
-                    }
-                )
-        )
+        Box(modifier = Modifier.size(px(22f)).clip(CircleShape).background(dotColor))
     }
-    Area(72f, 50f, 980f, 106f) {
-        Engraved(formatHeaderStatus(telemetry?.statusText.orEmpty(), isOnline).asString().uppercase(), 36f, SandText, onDark = true)
+    val statusText = formatHeaderStatus(telemetry?.statusText.orEmpty(), isOnline).asString().uppercase()
+    Area(72f, 50f, 966f, 106f) {
+        // A short cross-fade; if the status flips back mid-way the fade simply turns around.
+        Crossfade(targetState = statusText, animationSpec = tween(STATUS_FADE_MS), label = "headerStatus") { text ->
+            Engraved(text, 36f, SandText, onDark = true, readable = true, halo = true)
+        }
     }
     val amps = resolveDisplayedAmperes(telemetry, state.selectedAmperes)
-    Area(996f, 48f, 1090f, 110f, Alignment.Center) {
-        Engraved("${amps}A", 32f, SandBright, FontWeight.Medium, 0.04f, onDark = true, mono = true)
+    Area(976f, 48f, 1090f, 110f, Alignment.Center) {
+        Engraved(stringResource(R.string.amps_value, amps), 32f, SandBright, FontWeight.Medium, 0.04f, onDark = true, mono = true)
     }
 }
 
 @Composable
 private fun RefScope.WoodVoltage(state: DashboardUiState, isOnline: Boolean, voltage: Int?) {
     Area(66f, 165f, 1040f, 212f) {
-        Engraved(stringResource(R.string.dash_line_voltage).uppercase(), 34f, SandText, onDark = true)
+        Engraved(stringResource(R.string.dash_line_voltage).uppercase(), 34f, SandText, onDark = true, readable = true)
     }
     Area(72f, 222f, 1048f, 348f) { SmokedGlass(Modifier.fillMaxSize()) }
     val value = if (isOnline && voltage != null) "$voltage" else "---"
@@ -524,10 +600,12 @@ private fun RefScope.WoodVoltage(state: DashboardUiState, isOnline: Boolean, vol
     if (state.activeSession != null) {
         Area(560f, 250f, 1022f, 330f, Alignment.CenterEnd) {
             val delivered = state.totalDeliveredKwh
+            // Decimal comma in Ukrainian, point in English.
+            val locale = LocalConfiguration.current.locales[0] ?: Locale.US
             val text = if (state.activeTargetKwh > 0.0) {
-                "%.2f / %.0f %s".format(Locale.US, delivered, state.activeTargetKwh, stringResource(R.string.unit_kwh))
+                "%.2f / %.0f %s".format(locale, delivered, state.activeTargetKwh, stringResource(R.string.unit_kwh))
             } else {
-                "+%.2f %s".format(Locale.US, delivered, stringResource(R.string.unit_kwh))
+                "+%.2f %s".format(locale, delivered, stringResource(R.string.unit_kwh))
             }
             OledText(text, 40f)
         }
@@ -538,10 +616,11 @@ private fun RefScope.WoodVoltage(state: DashboardUiState, isOnline: Boolean, vol
 private fun RefScope.WoodCurrent(state: DashboardUiState, knobFace: ImageBitmap, onSelect: (Int) -> Unit) {
     val view = LocalView.current
     Area(66f, 436f, 840f, 482f) {
-        Engraved(stringResource(R.string.dash_charge_current).uppercase(), 34f, BrownText)
+        Engraved(stringResource(R.string.dash_charge_current).uppercase(), 34f, BrownText, readable = true)
     }
     Area(868f, 430f, 1048f, 490f, Alignment.Center) {
-        Engraved(stringResource(R.string.kw_value, "%.2f".format(Locale.US, state.telemetry?.powerKw ?: 0.0)), 32f, SandBright, FontWeight.Medium, 0.03f, onDark = true, mono = true)
+        val locale = LocalConfiguration.current.locales[0] ?: Locale.US
+        Engraved(stringResource(R.string.kw_value, "%.2f".format(locale, state.telemetry?.powerKw ?: 0.0)), 32f, SandBright, FontWeight.Medium, 0.03f, onDark = true, mono = true)
     }
     val labels = listOf(
         6 to Offset(278f, 840f),
@@ -550,8 +629,10 @@ private fun RefScope.WoodCurrent(state: DashboardUiState, knobFace: ImageBitmap,
         12 to Offset(835f, 687f),
         16 to Offset(835f, 840f)
     )
+    // The touch area is at least 48 dp tall; the lettering stays where it was.
+    val half = maxOf(40f, 24.dp / unit)
     labels.forEach { (amps, c) ->
-        Area(c.x - 70f, c.y - 40f, c.x + 70f, c.y + 40f, Alignment.Center,
+        Area(c.x - 70f, c.y - half, c.x + 70f, c.y + half, Alignment.Center,
             modifier = Modifier
                 .clip(RoundedCornerShape(px(16f)))
                 .clickable {
@@ -559,7 +640,7 @@ private fun RefScope.WoodCurrent(state: DashboardUiState, knobFace: ImageBitmap,
                     onSelect(amps)
                 }
         ) {
-            Engraved("${amps}A", 50f, BrownText, if (amps == state.selectedAmperes) FontWeight.Bold else FontWeight.Medium, 0.02f, mono = true)
+            Engraved(stringResource(R.string.amps_value, amps), 50f, BrownText, if (amps == state.selectedAmperes) FontWeight.Bold else FontWeight.Medium, 0.02f, mono = true)
         }
     }
     // The carved face from the design turns over its own picture, centred on the same spot.
@@ -588,7 +669,7 @@ private fun RefScope.WoodCurrent(state: DashboardUiState, knobFace: ImageBitmap,
 private fun RefScope.WoodAutoCurrent(state: DashboardUiState, isOnline: Boolean, voltage: Int?, panel: ImageBitmap, onToggle: () -> Unit) {
     val enabled = state.isVoltageBalancingEnabled
     val telemetry = state.telemetry
-    val status = autoCurrentLabel(
+    val status = rememberHeldAutoCurrentStatus(
         resolveAutoCurrentStatus(
             enabled = enabled,
             isOnline = isOnline,
@@ -626,14 +707,42 @@ private fun RefScope.WoodAutoCurrent(state: DashboardUiState, isOnline: Boolean,
             )
         }
     }
-    Area(578f, 1066f, 890f, 1128f, Alignment.Center, modifier = Modifier.woodSlot(px(16f))) {
-        Engraved(status.uppercase(), 32f, SandBright, FontWeight.Medium, 0.03f, onDark = true)
+    // A sag glows red in its slot and "waiting" is amber, so they stand out from "voltage OK".
+    // Colors ease over and turn around mid-way if the status flips back.
+    val textColor by animateColorAsState(
+        when (status) {
+            is AutoCurrentStatus.Low -> SagText
+            is AutoCurrentStatus.Waiting -> OledAmber
+            else -> SandBright
+        },
+        label = "dlbText"
+    )
+    val sagGlow by animateFloatAsState(if (status is AutoCurrentStatus.Low) 1f else 0f, label = "dlbGlow")
+    Area(
+        578f, 1066f, 890f, 1128f, Alignment.Center,
+        modifier = Modifier
+            .woodSlot(px(16f))
+            .drawBehind {
+                if (sagGlow > 0f) {
+                    drawRoundRect(SagGlow, alpha = 0.42f * sagGlow, cornerRadius = CornerRadius(px(16f).toPx()))
+                }
+            }
+    ) {
+        // Fades only when the kind of status changes; a new voltage in "SAG • 187 V" just updates.
+        Crossfade(
+            targetState = status,
+            animationSpec = tween(STATUS_FADE_MS),
+            label = "dlbStatus",
+            contentKey = { it::class }
+        ) { shown ->
+            Engraved(autoCurrentLabel(shown).uppercase(), 32f, textColor, FontWeight.Medium, 0.03f, onDark = true, readable = true)
+        }
     }
     Area(66f, 1084f, 92f, 1110f, Alignment.Center) {
-        Box(Modifier.size(px(20f)).clip(CircleShape).background(if (enabled) OnDot else OffDot))
+        StateDot(enabled, Modifier.size(px(20f)))
     }
     Area(108f, 1074f, 570f, 1122f) {
-        Engraved(stringResource(R.string.dlb_title).uppercase(), 36f, BrownText)
+        Engraved(stringResource(R.string.dlb_title).uppercase(), 36f, BrownText, readable = true)
     }
     Area(918f, 1062f, 1052f, 1132f, Alignment.Center) {
         WoodToggle(enabled, onToggle, Modifier.fillMaxWidth().height(px(60f)))
@@ -663,7 +772,7 @@ private fun Modifier.woodSlot(corner: Dp): Modifier = this.drawBehind {
 private fun RefScope.WoodRow(top: Float, title: String, isOn: Boolean, value: String?, onClick: () -> Unit) {
     Area(30f, top, 1088f, top + 97f, modifier = Modifier.clip(RoundedCornerShape(px(26f))).clickable(onClick = onClick)) {}
     Area(66f, top + 38f, 92f, top + 64f, Alignment.Center) {
-        Box(Modifier.size(px(20f)).clip(CircleShape).background(if (isOn) OnDot else OffDot))
+        StateDot(isOn, Modifier.size(px(20f)))
     }
     Area(112f, top + 24f, 1056f, top + 76f) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -696,8 +805,10 @@ private fun RefScope.WoodActionButton(state: DashboardUiState, onStart: () -> Un
         state.isDurationTimerEnabled -> stringResource(R.string.start_charge_hours, state.targetDurationHours)
         else -> stringResource(R.string.start_charge)
     }
+    // The plate warms to red and back instead of switching at once.
+    val stopTint by animateFloatAsState(if (isCharging) 1f else 0f, label = "stopTint")
     if (WOOD_HIFI) {
-        BronzePlate(text, isCharging, busy) { if (isCharging) onStop() else onStart() }
+        BronzePlate(text, stopTint, busy) { if (isCharging) onStop() else onStart() }
         return
     }
     Area(
@@ -706,11 +817,11 @@ private fun RefScope.WoodActionButton(state: DashboardUiState, onStart: () -> Un
             .clip(RoundedCornerShape(px(28f)))
             // While charging the copper is tinted red, so the plate reads as a stop button.
             .drawBehind {
-                if (isCharging) drawRect(Color(0xFFB02A18), alpha = 0.55f, blendMode = BlendMode.Multiply)
+                if (stopTint > 0f) drawRect(Color(0xFFB02A18), alpha = 0.55f * stopTint, blendMode = BlendMode.Multiply)
             }
             .clickable(enabled = !busy) { if (isCharging) onStop() else onStart() }
     ) {
-        Engraved(text.uppercase(), 44f, if (isCharging) Color(0xFFFBE3CF) else Color(0xFF3A1C0A), FontWeight.Medium, 0.08f)
+        Engraved(text.uppercase(), 44f, lerp(Color(0xFF3A1C0A), Color(0xFFFBE3CF), stopTint), FontWeight.Medium, 0.08f)
     }
 }
 
@@ -819,7 +930,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBrassKnob(angle
 
 /** Brushed bronze start plate that gives under the finger. */
 @Composable
-private fun RefScope.BronzePlate(text: String, isCharging: Boolean, busy: Boolean, onClick: () -> Unit) {
+private fun RefScope.BronzePlate(text: String, stopTint: Float, busy: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -844,8 +955,11 @@ private fun RefScope.BronzePlate(text: String, isCharging: Boolean, busy: Boolea
             clipPath(clip) {
                 drawRect(
                     Brush.verticalGradient(
-                        if (isCharging) listOf(Color(0xFFB0503A), Color(0xFF8E3524), Color(0xFF6E2618))
-                        else listOf(Color(0xFFC08A52), Color(0xFFA06A35), Color(0xFF7C4E24))
+                        listOf(
+                            lerp(Color(0xFFC08A52), Color(0xFFB0503A), stopTint),
+                            lerp(Color(0xFFA06A35), Color(0xFF8E3524), stopTint),
+                            lerp(Color(0xFF7C4E24), Color(0xFF6E2618), stopTint)
+                        )
                     )
                 )
                 // Brushing: fine horizontal strokes of lighter and darker metal.
@@ -873,7 +987,7 @@ private fun RefScope.BronzePlate(text: String, isCharging: Boolean, busy: Boolea
                 fontWeight = FontWeight.Bold,
                 fontSize = sp(40f),
                 letterSpacing = sp(40f * 0.12f),
-                color = if (isCharging) Color(0xFFFBE3CF) else Color(0xFF2A1405)
+                color = lerp(Color(0xFF2A1405), Color(0xFFFBE3CF), stopTint)
             ),
             maxLines = 1
         )
