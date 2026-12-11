@@ -146,8 +146,9 @@ fun SettingsScreen(
                                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                             }
                         },
+                        outlined = true,
                         shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = WarningAmber),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.settings_battery_button), fontWeight = FontWeight.Bold)
@@ -175,8 +176,9 @@ fun SettingsScreen(
                             }
                             context.startActivity(notifIntent)
                         },
+                        outlined = true,
                         shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = WarningAmber),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.settings_notifications_button), fontWeight = FontWeight.Bold)
@@ -288,8 +290,10 @@ fun SettingsScreen(
                     enabled = !state.isSavingCredentials &&
                         serialInput.isNotBlank() &&
                         passwordInput.isNotBlank(),
+                    // Same rimmed style as the other buttons here (the owner found the copper plate out of place).
+                    outlined = true,
                     shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryNeonGreen, contentColor = OnPrimaryDark),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryNeonGreen),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
