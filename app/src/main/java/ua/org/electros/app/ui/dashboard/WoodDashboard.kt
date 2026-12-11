@@ -733,8 +733,11 @@ private fun RefScope.WoodAutoCurrent(state: DashboardUiState, isOnline: Boolean,
         // The latest status of each kind, so a fading-out kind keeps its own words.
         val latestByKind = remember { mutableMapOf<kotlin.reflect.KClass<out AutoCurrentStatus>, AutoCurrentStatus>() }
         latestByKind[status::class] = status
+        // Side margins match the gap above and below the text, so long statuses shrink
+        // instead of running into the slot's ends.
         Crossfade(
             targetState = status::class,
+            modifier = Modifier.padding(horizontal = px(18f)),
             animationSpec = tween(STATUS_FADE_MS),
             label = "dlbStatus"
         ) { kind ->
