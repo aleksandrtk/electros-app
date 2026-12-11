@@ -572,14 +572,15 @@ private fun RefScope.WoodHeader(state: DashboardUiState, isOnline: Boolean) {
         Box(modifier = Modifier.size(px(22f)).clip(CircleShape).background(dotColor))
     }
     val statusText = formatHeaderStatus(telemetry?.statusText.orEmpty(), isOnline).asString().uppercase()
-    Area(72f, 50f, 966f, 106f) {
+    Area(72f, 50f, 980f, 106f) {
         // A short cross-fade; if the status flips back mid-way the fade simply turns around.
         Crossfade(targetState = statusText, animationSpec = tween(STATUS_FADE_MS), label = "headerStatus") { text ->
             Engraved(text, 36f, SandText, onDark = true, readable = true, halo = true)
         }
     }
     val amps = resolveDisplayedAmperes(telemetry, state.selectedAmperes)
-    Area(976f, 48f, 1090f, 110f, Alignment.Center) {
+    // Centred in the recess of the design, which spans 996..1090.
+    Area(996f, 48f, 1090f, 110f, Alignment.Center) {
         Engraved(stringResource(R.string.amps_value, amps), 32f, SandBright, FontWeight.Medium, 0.04f, onDark = true, mono = true)
     }
 }
