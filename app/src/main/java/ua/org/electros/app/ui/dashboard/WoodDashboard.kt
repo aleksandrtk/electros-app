@@ -729,12 +729,15 @@ private fun RefScope.WoodAutoCurrent(state: DashboardUiState, isOnline: Boolean,
             }
     ) {
         // Fades only when the kind of status changes; a new voltage in "SAG • 187 V" just updates.
+        // The latest status of each kind, so a fading-out kind keeps its own words.
+        val latestByKind = remember { mutableMapOf<kotlin.reflect.KClass<out AutoCurrentStatus>, AutoCurrentStatus>() }
+        latestByKind[status::class] = status
         Crossfade(
-            targetState = status,
+            targetState = status::class,
             animationSpec = tween(STATUS_FADE_MS),
-            label = "dlbStatus",
-            contentKey = { it::class }
-        ) { shown ->
+            label = "dlbStatus"
+        ) { kind ->
+            val shown = latestByKind[kind] ?: status
             Engraved(autoCurrentLabel(shown).uppercase(), 32f, textColor, FontWeight.Medium, 0.03f, onDark = true, readable = true)
         }
     }
