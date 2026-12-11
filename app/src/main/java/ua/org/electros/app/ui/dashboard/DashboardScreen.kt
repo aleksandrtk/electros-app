@@ -60,6 +60,7 @@ import ua.org.electros.app.ui.theme.*
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import ua.org.electros.app.R
 import ua.org.electros.app.ui.asString
 import kotlin.math.atan2
@@ -1010,7 +1011,7 @@ private fun StudioClassicDlbCard(
 ) {
     val view = LocalView.current
     // The switch alone shows on/off; the pill shows what auto-current is doing right now.
-    val status = resolveAutoCurrentStatus(
+    val status = rememberHeldAutoCurrentStatus(resolveAutoCurrentStatus(
         enabled = isDlbEnabled,
         isOnline = isOnline,
         voltage = voltage,
@@ -1020,7 +1021,7 @@ private fun StudioClassicDlbCard(
         highThreshold = highThreshold,
         maxAmperage = voltageMaxAmperage,
         stationLowVoltageStop = stationLowVoltageStop
-    )
+    ))
     val statusText = if (status == AutoCurrentStatus.Off) null else autoCurrentLabel(status)
     val statusColor = when (status) {
         AutoCurrentStatus.Off -> TextTertiaryDark
@@ -1837,7 +1838,7 @@ internal fun ChargeBanControl(isForbidden: Boolean, isBusy: Boolean, onForbid: (
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "\uD83D\uDEAB", fontSize = 16.sp)
+            CardIcon(R.drawable.ic_card_block, StudioAmberWarn, 18.dp)
             Text(
                 text = stringResource(R.string.ban_active_hint),
                 fontSize = 12.sp,
@@ -1870,6 +1871,12 @@ internal fun ChargeBanControl(isForbidden: Boolean, isBusy: Boolean, onForbid: (
     }
 }
 
+/** A small vector sign in the card's own color, where an emoji used to sit. */
+@Composable
+private fun CardIcon(iconRes: Int, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    Icon(painter = painterResource(iconRes), contentDescription = null, tint = tint, modifier = Modifier.size(size))
+}
+
 @Composable
 internal fun ErrorMessageCard(message: String) {
     DashCard(
@@ -1884,7 +1891,7 @@ internal fun ErrorMessageCard(message: String) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "⚠️", fontSize = 18.sp)
+            CardIcon(R.drawable.ic_card_warning, IndustrialRed, 20.dp)
             Text(text = message, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextPrimaryDark)
         }
     }
@@ -1931,7 +1938,7 @@ internal fun OutageBanner(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "⚠️", fontSize = 20.sp)
+            CardIcon(R.drawable.ic_card_warning, StudioAmberWarn, 22.dp)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1945,12 +1952,14 @@ internal fun OutageBanner(
                 )
                 Text(
                     text = bodyText,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = TextPrimaryDark
                 )
                 Card(
                     onClick = onCancelOutage,
                     enabled = !isBusy,
+                    // A comfortable finger target for the one action this banner offers.
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(8.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isBusy) StudioPanelDark else StudioAmberWarn.copy(alpha = 0.14f)
@@ -1961,10 +1970,10 @@ internal fun OutageBanner(
                 ) {
                     Text(
                         text = stringResource(if (isBusy) R.string.cancelling else R.string.cancel_session),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = StudioAmberWarn
                     )
                 }
@@ -1987,7 +1996,7 @@ internal fun OfflineWarningCard() {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "🔌", fontSize = 20.sp)
+            CardIcon(R.drawable.ic_card_unplugged, IndustrialRed, 22.dp)
             Column {
                 Text(
                     text = stringResource(R.string.offline_title),
@@ -1998,7 +2007,7 @@ internal fun OfflineWarningCard() {
                 )
                 Text(
                     text = stringResource(R.string.offline_body),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = TextSecondaryDark
                 )
             }

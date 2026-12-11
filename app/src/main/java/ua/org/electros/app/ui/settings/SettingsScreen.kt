@@ -2,6 +2,8 @@ package ua.org.electros.app.ui.settings
 
 import ua.org.electros.app.ui.AppLanguage
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.res.stringResource
@@ -105,6 +107,83 @@ fun SettingsScreen(
         val window = (context as? android.app.Activity)?.window
         window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
+    // Shown right under the station card while something here needs fixing, else near the end.
+    val backgroundNeedsAttention = !state.isBatteryOptimizationIgnored || !state.areNotificationsEnabled
+    val backgroundCard: @Composable () -> Unit = {
+        ThemedCard(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = SurfaceContainerDark),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(text = stringResource(R.string.settings_background), style = MaterialTheme.typography.labelSmall, color = if (backgroundNeedsAttention) WarningAmber else PrimaryNeonGreen)
+
+                SettingRow(
+                    label = stringResource(R.string.settings_battery),
+                    value = stringResource(if (state.isBatteryOptimizationIgnored) R.string.settings_battery_off else R.string.settings_battery_on)
+                )
+
+                Text(
+                    text = if (state.isBatteryOptimizationIgnored) {
+                        stringResource(R.string.settings_battery_ok_hint)
+                    } else {
+                        stringResource(R.string.settings_battery_hint)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryDark,
+                    lineHeight = 17.sp
+                )
+
+                if (!state.isBatteryOptimizationIgnored) {
+                    ThemedButton(
+                        onClick = {
+                            val reqIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = "package:${context.packageName}".toUri()
+                            }
+                            runCatching { context.startActivity(reqIntent) }.onFailure {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_battery_button), fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                HorizontalDivider(color = OutlineDark)
+
+                SettingRow(
+                    label = stringResource(R.string.settings_notifications),
+                    value = stringResource(if (state.areNotificationsEnabled) R.string.settings_notifications_on else R.string.settings_notifications_off)
+                )
+
+                if (!state.areNotificationsEnabled) {
+                    Text(
+                        text = stringResource(R.string.settings_notifications_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ErrorRed,
+                        lineHeight = 17.sp
+                    )
+                    ThemedButton(
+                        onClick = {
+                            val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            context.startActivity(notifIntent)
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.settings_notifications_button), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 
     Column(
@@ -223,38 +302,10 @@ fun SettingsScreen(
                     )
                 }
 
-                if (showLogoutConfirm) {
-                    AlertDialog(
-                        onDismissRequest = { showLogoutConfirm = false },
-                        title = { Text(stringResource(R.string.settings_logout_title)) },
-                        text = { Text(stringResource(R.string.settings_logout_body)) },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                showLogoutConfirm = false
-                                viewModel.logout {
-                                    ChargeMonitorService.stop(context)
-                                    onLogout()
-                                }
-                            }) { Text(stringResource(R.string.settings_logout_confirm), color = ErrorRed) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showLogoutConfirm = false }) { Text(stringResource(R.string.cancel)) }
-                        }
-                    )
-                }
-
-                ThemedButton(
-                    outlined = true,
-                    danger = true,
-                    onClick = { showLogoutConfirm = true },
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.settings_logout), fontWeight = FontWeight.Bold)
-                }
             }
         }
+
+        if (backgroundNeedsAttention) backgroundCard()
 
         // Charging behaviour Card
         val autoResume by viewModel.autoResumeAfterOutage.collectAsState()
@@ -265,8 +316,16 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(text = stringResource(R.string.settings_charging), style = MaterialTheme.typography.labelSmall, color = PrimaryNeonGreen)
+                // The whole row flips the switch, not only the switch itself.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .toggleable(
+                            value = autoResume,
+                            role = Role.Switch,
+                            onValueChange = { viewModel.setAutoResumeAfterOutage(it) }
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -278,7 +337,7 @@ fun SettingsScreen(
                     )
                     Switch(
                         checked = autoResume,
-                        onCheckedChange = { viewModel.setAutoResumeAfterOutage(it) },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = OnPrimaryDark,
                             checkedTrackColor = PrimaryNeonGreen
@@ -320,6 +379,7 @@ fun SettingsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isSelected) SurfaceContainerHighestDark else androidx.compose.ui.graphics.Color.Transparent)
                                 .clickable { if (!isSelected) viewModel.setAppearance(wood, hiFi) }
@@ -342,87 +402,10 @@ fun SettingsScreen(
                     color = TextSecondaryDark,
                     lineHeight = 17.sp
                 )
+                Spacer(Modifier.height(6.dp))
+                LanguagePicker()
             }
         }
-
-        // Language Card
-        LanguageCard()
-
-        // Background Monitoring / Doze Card
-        ThemedCard(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceContainerDark),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(text = stringResource(R.string.settings_background), style = MaterialTheme.typography.labelSmall, color = WarningAmber)
-
-                SettingRow(
-                    label = stringResource(R.string.settings_battery),
-                    value = stringResource(if (state.isBatteryOptimizationIgnored) R.string.settings_battery_off else R.string.settings_battery_on)
-                )
-
-                Text(
-                    text = if (state.isBatteryOptimizationIgnored) {
-                        stringResource(R.string.settings_battery_ok_hint)
-                    } else {
-                        stringResource(R.string.settings_battery_hint)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryDark,
-                    lineHeight = 17.sp
-                )
-
-                if (!state.isBatteryOptimizationIgnored) {
-                    ThemedButton(
-                        onClick = {
-                            val reqIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = "package:${context.packageName}".toUri()
-                            }
-                            runCatching { context.startActivity(reqIntent) }.onFailure {
-                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                            }
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.settings_battery_button), fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                HorizontalDivider(color = OutlineDark)
-
-                SettingRow(
-                    label = stringResource(R.string.settings_notifications),
-                    value = stringResource(if (state.areNotificationsEnabled) R.string.settings_notifications_on else R.string.settings_notifications_off)
-                )
-
-                if (!state.areNotificationsEnabled) {
-                    Text(
-                        text = stringResource(R.string.settings_notifications_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ErrorRed,
-                        lineHeight = 17.sp
-                    )
-                    ThemedButton(
-                        onClick = {
-                            val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                            context.startActivity(notifIntent)
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = OnPrimaryDark),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.settings_notifications_button), fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        DiagnosticLogCard()
 
         // App Updates Card
         ThemedCard(
@@ -436,15 +419,48 @@ fun SettingsScreen(
                 SettingRow(label = stringResource(R.string.settings_version), value = "v${BuildConfig.VERSION_NAME}")
 
                 ThemedButton(
+                    outlined = true,
                     onClick = { otaViewModel?.checkForUpdates(manual = true) },
                     shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryNeonGreen, contentColor = OnPrimaryDark),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryNeonGreen),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.settings_check_updates), fontWeight = FontWeight.Bold)
                 }
             }
         }
+
+        if (!backgroundNeedsAttention) backgroundCard()
+
+        DiagnosticLogCard()
+
+        // Leaving the station is kept apart from Save, at the very end, as a quiet text button.
+        TextButton(
+            onClick = { showLogoutConfirm = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) {
+            Text(stringResource(R.string.settings_logout), color = ErrorRed, fontWeight = FontWeight.Bold)
+        }
+        if (showLogoutConfirm) {
+            AlertDialog(
+                onDismissRequest = { showLogoutConfirm = false },
+                title = { Text(stringResource(R.string.settings_logout_title)) },
+                text = { Text(stringResource(R.string.settings_logout_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showLogoutConfirm = false
+                        viewModel.logout {
+                            ChargeMonitorService.stop(context)
+                            onLogout()
+                        }
+                    }) { Text(stringResource(R.string.settings_logout_confirm), color = ErrorRed) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLogoutConfirm = false }) { Text(stringResource(R.string.cancel)) }
+                }
+            )
+        }
+
     }
 }
 
@@ -460,51 +476,45 @@ private fun SettingRow(label: String, value: String) {
     }
 }
 
+/** Language choice, shown inside the appearance card under its own small heading. */
 @Composable
-private fun LanguageCard() {
+private fun LanguagePicker() {
     val context = LocalContext.current
     var selected by remember { mutableStateOf(AppLanguage.current(context)) }
-    ThemedCard(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceContainerDark),
-        modifier = Modifier.fillMaxWidth()
+    Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelSmall, color = PrimaryNeonGreen)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceContainerHighDark)
+            .padding(3.dp)
     ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(text = stringResource(R.string.settings_language), style = MaterialTheme.typography.labelSmall, color = PrimaryNeonGreen)
-            Row(
+        listOf(
+            AppLanguage.UKRAINIAN to "Українська",
+            AppLanguage.ENGLISH to "English"
+        ).forEach { (language, label) ->
+            val isSelected = selected == language
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceContainerHighDark)
-                    .padding(3.dp)
-            ) {
-                listOf(
-                    AppLanguage.UKRAINIAN to "Українська",
-                    AppLanguage.ENGLISH to "English"
-                ).forEach { (language, label) ->
-                    val isSelected = selected == language
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) SurfaceContainerHighestDark else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable {
-                                if (!isSelected) {
-                                    selected = language
-                                    AppLanguage.apply(context, language)
-                                }
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) TextPrimaryDark else TextSecondaryDark
-                        )
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isSelected) SurfaceContainerHighestDark else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable {
+                        if (!isSelected) {
+                            selected = language
+                            AppLanguage.apply(context, language)
+                        }
                     }
-                }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) TextPrimaryDark else TextSecondaryDark
+                )
             }
         }
     }
@@ -538,7 +548,17 @@ private fun DiagnosticLogCard() {
             Text(text = stringResource(R.string.settings_log), style = MaterialTheme.typography.labelSmall, color = PrimaryNeonGreen)
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(
+                        value = enabled,
+                        role = Role.Switch,
+                        onValueChange = {
+                            DiagLog.setEnabled(it)
+                            enabled = it
+                        }
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -550,10 +570,7 @@ private fun DiagnosticLogCard() {
                 )
                 Switch(
                     checked = enabled,
-                    onCheckedChange = {
-                        DiagLog.setEnabled(it)
-                        enabled = it
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = OnPrimaryDark,
                         checkedTrackColor = PrimaryNeonGreen
@@ -591,8 +608,9 @@ private fun DiagnosticLogCard() {
                         }
                     },
                     enabled = !isExporting && sizeBytes > 0L,
+                    outlined = true,
                     shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryNeonGreen, contentColor = OnPrimaryDark),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryNeonGreen),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.settings_log_export), fontWeight = FontWeight.Bold)

@@ -189,9 +189,40 @@ fun ThemedButton(
         }
         return
     }
-    val textColor = if (danger) Color(0xFFFBE3CF) else Color(0xFF3A1C0A)
+    // An unavailable button is a faded plate lettered like the text around it, so it reads as
+    // "not now" rather than as a broken copper button with dark letters on a washed-out plate.
+    val textColor = when {
+        !enabled -> palette.textSecondary
+        danger -> Color(0xFFFBE3CF)
+        else -> Color(0xFF3A1C0A)
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    if (outlined && !danger) {
+        // A secondary action: lettering in a thin rim, no copper, so only the main action is a plate.
+        val rim = palette.amber
+        Box(
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clip(shape)
+                .border(1.5.dp, rim.copy(alpha = 0.85f), shape)
+                .drawWithContent {
+                    if (pressed) drawOutline(shape.createOutline(size, layoutDirection, this), rim.copy(alpha = 0.14f))
+                    drawContent()
+                }
+                .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(LocalContentColor provides rim) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(color = rim, letterSpacing = 1.5.sp)) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, content = content)
+                }
+            }
+        }
+        return
+    }
     // Not clipped, so the plate keeps its shadow; pressing darkens the plate instead of a ripple.
     Box(
         modifier = modifier
@@ -199,11 +230,10 @@ fun ThemedButton(
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        // Only the plate fades while the button is unavailable; its lettering stays readable.
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .alpha(if (enabled) 1f else 0.5f)
+                .alpha(if (enabled) 1f else 0.35f)
                 .copperPlate(shape)
                 .then(
                     // A dangerous action is the copper tinted red, like the stop button.
@@ -230,23 +260,26 @@ fun ThemedButton(
     }
 }
 
-/** Inside an oak board: dark lettering, shallow recesses, copper and olive accents. */
+/**
+ * Inside an oak board: dark lettering, shallow recesses, copper and olive accents. Small text on the
+ * light oak (headings, errors, hints) is dark enough for at least about 4.8:1 contrast.
+ */
 val OakScreenPalette = WoodScreenPalette.copy(
     surfaceContainer = Color(0x245A2E0C),
     surfaceContainerHigh = Color(0x2E5A2E0C),
     surfaceContainerHighest = Color(0x555A2E0C),
     screen = Color(0x2E5A2E0C),
     screenBorder = Color(0x605A2E0C),
-    amber = Color(0xFF8F3E00),
+    amber = Color(0xFF5E2800),
     cyan = Color(0xFF6B4A1E),
     green = Color(0xFF4F7F22),
-    warning = Color(0xFF8F3E00),
-    error = Color(0xFFA8341C),
+    warning = Color(0xFF5E2800),
+    error = Color(0xFF6A2010),
     onPrimary = Color(0xFFF6E6C8),
     outline = Color(0xFF8A6440),
     textPrimary = Color(0xFF2E1A0B),
     textSecondary = Color(0xFF4A2D16),
-    textTertiary = Color(0xFF7A5A3A)
+    textTertiary = Color(0xFF4E3520)
 )
 
 /** Material colors for fields, buttons and switches set on an oak board. */
