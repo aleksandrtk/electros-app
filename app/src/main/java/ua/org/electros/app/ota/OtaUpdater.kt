@@ -18,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -215,15 +216,30 @@ object OtaUpdater {
 
     /**
      * Checks GitHub Releases API for the latest release.
+     *
+     * Throws when GitHub can't be reached or refuses (for example its hourly limit for phones
+     * without a GitHub account, which a mobile network's shared address can use up), so the
+     * dialog shows an error instead of wrongly saying that no newer version exists.
      */
     suspend fun checkForUpdates(currentVersion: String): UpdateInfo = withContext(Dispatchers.IO) {
         val latestUrl = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
         val fallbackAllReleasesUrl = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases"
 
-        try {
-            var releaseJson = fetchJson(latestUrl)
+        var failure: Exception? = null
+        run {
+            var releaseJson = try {
+                fetchJson(latestUrl)
+            } catch (e: Exception) {
+                failure = e
+                null
+            }
             if (releaseJson == null) {
-                val releasesListJson = fetchJsonArray(fallbackAllReleasesUrl)
+                val releasesListJson = try {
+                    fetchJsonArray(fallbackAllReleasesUrl)
+                } catch (e: Exception) {
+                    if (failure == null) failure = e
+                    null
+                }
                 if (releasesListJson != null && releasesListJson.length() > 0) {
                     val flags = (0 until releasesListJson.length()).map { i ->
                         val item = releasesListJson.getJSONObject(i)
@@ -278,19 +294,11 @@ object OtaUpdater {
                     expectedSizeBytes = expectedSizeBytes
                 )
             }
-        } catch (e: Exception) {
-            logE("Exception during OTA update check: ${e.message}", e)
         }
 
-        return@withContext UpdateInfo(
-            hasUpdate = false,
-            rawTagName = currentVersion,
-            parsedVersion = currentVersion,
-            releaseName = "",
-            changelog = "",
-            downloadUrl = null,
-            releaseHtmlUrl = null
-        )
+        val error = failure ?: IOException("GitHub: no published release found")
+        logE("OTA update check failed: ${error.message}", error)
+        throw error
     }
 
     private fun fetchJson(urlString: String): JSONObject? =
@@ -310,14 +318,21 @@ object OtaUpdater {
             apiClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     response.body?.string()
+                } else if (response.code == 404) {
+                    // No release of that kind yet: not an error, the caller tries the full list.
+                    null
                 } else {
                     logW("HTTP GET $urlString failed with code: ${response.code}")
-                    null
+                    val limited = response.header("X-RateLimit-Remaining") == "0"
+                    throw IOException(
+                        if (limited) "GitHub: HTTP ${response.code}, request limit reached, try again in an hour"
+                        else "GitHub: HTTP ${response.code}"
+                    )
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             logW("Failed to fetch JSON from $urlString: ${e.message}")
-            null
+            throw e
         }
     }
 
