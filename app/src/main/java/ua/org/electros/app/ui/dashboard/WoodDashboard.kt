@@ -579,9 +579,10 @@ private fun RefScope.WoodHeader(state: DashboardUiState, isOnline: Boolean) {
         }
     }
     val amps = resolveDisplayedAmperes(telemetry, state.selectedAmperes)
-    // Centred in the recess of the design, which spans 996..1090.
+    // Centred in the recess of the design, which spans 996..1090. At 28 px the mono "12 А" is
+    // about 72 px wide, leaving ~11 px at each side, close to the gap above and below.
     Area(996f, 48f, 1090f, 110f, Alignment.Center) {
-        Engraved(stringResource(R.string.amps_value, amps), 32f, SandBright, FontWeight.Medium, 0.04f, onDark = true, mono = true)
+        Engraved(stringResource(R.string.amps_value, amps), 28f, SandBright, FontWeight.Medium, 0.04f, onDark = true, mono = true)
     }
 }
 
